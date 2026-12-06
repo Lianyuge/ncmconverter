@@ -1,0 +1,24 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>音屿 · NCM 音乐转换</title><style>*{box-sizing:border-box}body{margin:0;background:#101519;color:#eef4ee;font:16px/1.6 system-ui,sans-serif}header,main{max-width:980px;margin:auto;padding:28px}header{border-bottom:1px solid #364044;font-weight:700;letter-spacing:.1em}main{padding-top:8vh}h1{font-size:clamp(36px,6vw,66px);letter-spacing:-.05em;margin:0}p,small{color:#bac6c6}section{background:#1c282b;border:1px dashed #64817a;border-radius:20px;padding:48px 20px;text-align:center;margin:32px 0}section.over{background:#305048}button,a{background:#b7f8d1;color:#122a20;padding:11px 24px;border:0;border-radius:30px;font:inherit;font-weight:bold;cursor:pointer;text-decoration:none}i{display:block;color:#b7f8d1;font:42px monospace;letter-spacing:5px}li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 0;border-bottom:1px solid #354444;overflow-wrap:anywhere}ul{padding:0}li a{white-space:nowrap}</style><header>◉　音屿</header><main><h1>NCM 音乐转换</h1><p>提取原始 FLAC 或 MP3 音频，保留原有音质。文件只在你的设备上处理。</p><section id="drop"><i aria-hidden="true">▂▅▇▃▆▂</i><h2>将 NCM 文件拖到这里</h2><button id="pick">选择音乐文件</button><input hidden type="file" id="files" multiple accept=".ncm"></section><h2>转换列表</h2><small id="empty">添加文件后，可在这里下载转换结果。</small><ul id="list" aria-live="polite"></ul></main><script src="crypto.js"></script><script>
+function extract(buffer){
+ const bytes=new Uint8Array(buffer),view=new DataView(buffer);
+ if(String.fromCharCode(...bytes.slice(0,8))!=='CTENFDAM')throw Error('不是有效的 NCM 文件');
+ let pos=10;
+ function take(n){if(pos+n>bytes.length)throw Error('文件数据不完整');const start=pos;pos+=n;return bytes.subarray(start,pos)}
+ function length(){const start=pos;take(4);return view.getUint32(start,true)}
+ const cipher=take(length()).map(x=>x^100),C=CryptoJS;
+ const plain=C.AES.decrypt({ciphertext:C.lib.WordArray.create(cipher)},C.enc.Hex.parse('687A4852416D736F356B496E62617857'),{mode:C.mode.ECB,padding:C.pad.Pkcs7}).toString(C.enc.Latin1);
+ if(!plain.startsWith('neteasecloudmusic')||plain.length<=17)throw Error('无法读取音频密钥');
+ const key=plain.slice(17),box=Uint8Array.from({length:256},(_,i)=>i);
+ for(let i=0,j=0;i<256;i++){j=(j+box[i]+key.charCodeAt(i%key.length))&255;[box[i],box[j]]=[box[j],box[i]]}
+ take(length());take(5);const coverSpace=length();take(4);take(coverSpace);
+ const audio=bytes.subarray(pos),stream=box.map((_,i)=>{const j=(i+1)&255;return box[(box[j]+box[(box[j]+j)&255])&255]});
+ for(let i=0;i<audio.length;i++)audio[i]^=stream[i&255];
+ const magic=String.fromCharCode(...audio.slice(0,4));
+ const ext=magic==='fLaC'?'flac':magic.startsWith('ID3')||(audio[0]===255&&(audio[1]&224)===224)?'mp3':null;
+ if(!ext)throw Error('未识别到 FLAC 或 MP3 音轨');
+ return {audio,ext}
+}
+async function add(files){for(const file of files){empty.hidden=true;const row=document.createElement('li'),name=document.createElement('span'),status=document.createElement('small');name.textContent=file.name;status.textContent='处理中…';row.append(name,status);list.append(row);
+ try{const {audio,ext}=extract(await file.arrayBuffer()),a=document.createElement('a');a.href=URL.createObjectURL(new Blob([audio],{type:ext==='mp3'?'audio/mpeg':'audio/flac'}));a.download=file.name.replace(/\.ncm$/i,'')+'.'+ext;a.textContent='下载 '+ext.toUpperCase();status.replaceWith(a)}catch(e){status.textContent=e.message}}}
+pick.onclick=()=>files.click();files.onchange=()=>{add([...files.files]);files.value=''};drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')};drop.ondragleave=()=>drop.classList.remove('over');drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');add([...e.dataTransfer.files])};
+</script></html>
